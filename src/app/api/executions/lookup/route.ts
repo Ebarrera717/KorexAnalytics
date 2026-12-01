@@ -168,10 +168,17 @@ export async function GET(req: NextRequest) {
         }
 
         const res = await request.query(query);
-        const data = (res.recordset || []).map((row: any) => ({
-            code: String(row.code || '').trim(),
-            name: String(row.name || '').trim()
-        }));
+        const seenCodes = new Set<string>();
+        const data: { code: string; name: string }[] = [];
+
+        for (const row of (res.recordset || [])) {
+            const code = String(row.code ?? '').trim();
+            const name = String(row.name ?? '').trim() || code;
+            if (code && !seenCodes.has(code)) {
+                seenCodes.add(code);
+                data.push({ code, name });
+            }
+        }
 
         return NextResponse.json(data);
     } catch (err: any) {

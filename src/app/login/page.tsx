@@ -35,13 +35,13 @@ export default function AnalyticsLoginPage() {
             }
 
             if (res.status === 402 || data.requiresLicense) {
-                router.push('/licencia-expirada');
+                window.location.href = '/licencia-expirada';
                 return;
             }
             if (!res.ok || !data.success) {
                 setError(data.message || 'Credenciales inválidas');
             } else {
-                router.push('/executions');
+                window.location.href = '/executions';
             }
         } catch (err: any) {
             setError(err.message || 'Error de conexión');

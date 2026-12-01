@@ -167,9 +167,16 @@ export async function POST(req: NextRequest) {
             roleId: userData.roleId
         };
 
+        // NOTA CRÍTICA DE INTRANET / RED LOCAL:
+        // Si 'secure: true', navegadores como Chrome, Edge y Firefox RECHAZAN y descartan
+        // la cookie si el origen es HTTP sobre una IP (ej. http://192.168.15.8:3002).
+        // Solo activamos 'secure: true' cuando el protocolo detectado sea explícitamente HTTPS.
+        const forwardedProto = req.headers.get('x-forwarded-proto');
+        const isHttps = forwardedProto === 'https' || req.nextUrl?.protocol === 'https:';
+
         response.cookies.set('kax_session', JSON.stringify(sessionPayload), {
             httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
+            secure: isHttps,
             sameSite: 'lax',
             maxAge: 60 * 60 * 24 * 7, // 7 días
             path: '/'
@@ -179,11 +186,11 @@ export async function POST(req: NextRequest) {
         try {
             const license = await getStoredLicenseStatus();
             if (license.status === 'UNLICENSED' || !license.isLicensed) {
-                response.cookies.set('kax_lic_exp', 'UNLICENSED', { path: '/', maxAge: 60 * 60 * 24 * 30 });
+                response.cookies.set('kax_lic_exp', 'UNLICENSED', { path: '/', sameSite: 'lax', secure: isHttps, maxAge: 60 * 60 * 24 * 30 });
             } else if (license.isExpired) {
-                response.cookies.set('kax_lic_exp', 'EXPIRED', { path: '/', maxAge: 60 * 60 * 24 * 30 });
+                response.cookies.set('kax_lic_exp', 'EXPIRED', { path: '/', sameSite: 'lax', secure: isHttps, maxAge: 60 * 60 * 24 * 30 });
             } else if (license.expirationDate) {
-                response.cookies.set('kax_lic_exp', license.expirationDate, { path: '/', maxAge: 60 * 60 * 24 * 30 });
+                response.cookies.set('kax_lic_exp', license.expirationDate, { path: '/', sameSite: 'lax', secure: isHttps, maxAge: 60 * 60 * 24 * 30 });
             }
         } catch {}
 

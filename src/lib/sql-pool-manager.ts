@@ -1,3 +1,4 @@
+import './polyfills';
 import mssql from 'mssql';
 import { decryptDatabasePassword } from './security';
 

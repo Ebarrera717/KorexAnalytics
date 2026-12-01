@@ -38,7 +38,7 @@ import {
     LayoutDashboard
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { formatNumber } from '@/lib/utils';
+import { formatNumber, formatDuration } from '@/lib/utils';
 import { DashboardView } from '@/components/dashboard-builder/DashboardView';
 import { parseJsonResponse } from '@/lib/safe-json';
 
@@ -748,7 +748,8 @@ export default function ExecutionsPage() {
             const res = await fetch(`/api/executions/lookup?type=${type}&search=${encodeURIComponent(search)}&profileId=${selectedProfileId || ''}&database=${encodeURIComponent(selectedDatabase || '')}`);
             const data = await parseJsonResponse(res, []);
             if (Array.isArray(data)) {
-                setLookupData(data);
+                const valid = data.filter((item: any) => item && typeof item.code === 'string' && item.code.trim().length > 0);
+                setLookupData(valid);
             }
         } catch (err) {
             console.error('Error al consultar lookup:', err);
@@ -803,11 +804,13 @@ export default function ExecutionsPage() {
                 })
             });
 
-            const json = await parseJsonResponse<any>(res, { success: false, message: 'Respuesta inválida del servidor.' });
+            const json = await parseJsonResponse<any>(res, { success: false, message: `Respuesta inesperada del servidor (HTTP ${res.status}).` });
 
             if (!res.ok || !json.success) {
                 let errText = json.message || json.errorDetails || 'Error al ejecutar el procedimiento en SQL Server.';
-                if (errText.includes('Could not find stored procedure') || errText.includes('No se encontró el procedimiento almacenado')) {
+                if (res.status === 502 || res.status === 504 || errText.includes('502') || errText.includes('Timeout')) {
+                    errText += `\n\n💡 Causa: La consulta analítica tardó más de los 30 segundos predeterminados del proxy inverso IIS ARR.\nSolución: Aplique el último Actualizador de Korex Analytics o ejecute en el servidor:\n%windir%\\system32\\inetsrv\\appcmd.exe set config -section:system.webServer/proxy /timeout:"00:05:00" /responseBufferLimit:0 /commit:apphost`;
+                } else if (errText.includes('Could not find stored procedure') || errText.includes('No se encontró el procedimiento almacenado')) {
                     errText += `\n\n💡 Verifique la "Base de Datos Autorizada" en la Sección 1. El procedimiento "${selectedProc.spName}" pertenece a la base de datos "Zeusagencias_23", mientras que actualmente está seleccionada "${selectedDatabase}". Cambie la base de datos arriba y vuelva a ejecutar.`;
                 }
                 throw new Error(errText);
@@ -881,7 +884,7 @@ export default function ExecutionsPage() {
                 setSelectedTotals(autoTotals);
             }
 
-            setSuccessMsg(`Se obtuvieron ${formatNumber(json.recordCount)} registros en ${json.elapsedTimeMs} ms.`);
+            setSuccessMsg(`Se obtuvieron ${formatNumber(json.recordCount)} registros en ${formatDuration(json.elapsedTimeMs)}.`);
             setCurrentPage(1);
         } catch (err: any) {
             setErrorMsg(err.message || 'Error de conexión con el servidor SQL.');
@@ -1552,7 +1555,7 @@ export default function ExecutionsPage() {
                                     </span>
                                 </div>
                                 <p className="text-xs text-slate-300 mt-0.5">
-                                    Base: <span className="text-white font-semibold">{selectedDatabase}</span> • Filas: <span className="text-white font-semibold" suppressHydrationWarning>{formatNumber(executionResult.recordCount)}</span> • Duración: <span className="text-white font-semibold">{executionResult.elapsedTimeMs} ms</span>
+                                    Base: <span className="text-white font-semibold">{selectedDatabase}</span> • Filas: <span className="text-white font-semibold" suppressHydrationWarning>{formatNumber(executionResult.recordCount)}</span> • Duración: <span className="text-white font-semibold">{formatDuration(executionResult.elapsedTimeMs)}</span>
                                 </p>
                             </div>
                         </div>
@@ -1931,11 +1934,11 @@ export default function ExecutionsPage() {
                                     No se encontraron registros.
                                 </p>
                             ) : (
-                                lookupData.map((item) => {
+                                lookupData.map((item, idx) => {
                                     const isSelected = selectedLookupCodes.has(item.code);
                                     return (
                                         <div
-                                            key={item.code}
+                                            key={`${item.code || 'lookup'}-${idx}`}
                                             onClick={() => toggleLookupCode(item.code)}
                                             className={`flex items-center gap-3 p-2.5 rounded-xl text-xs cursor-pointer transition-colors ${
                                                 isSelected ? 'bg-cyan-500/10 text-white' : 'hover:bg-slate-800/50 text-slate-300'
@@ -1950,7 +1953,7 @@ export default function ExecutionsPage() {
                                             <span className="font-mono font-bold text-cyan-400 w-28 shrink-0 truncate">
                                                 {item.code}
                                             </span>
-                                            <span className="truncate font-medium">{item.name}</span>
+                                            <span className="truncate font-medium">{item.name || item.code}</span>
                                         </div>
                                     );
                                 })

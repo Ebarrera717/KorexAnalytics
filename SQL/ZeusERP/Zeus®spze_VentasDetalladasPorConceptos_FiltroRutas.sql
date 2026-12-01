@@ -155,7 +155,7 @@ BEGIN
     SELECT TOP 1 
         @res = RTRIM(LTRIM(r.cd_fuente)) + '-' + RTRIM(LTRIM(ISNULL(r.cd_serie, ''))) + RTRIM(LTRIM(ISNULL(r.cd_consecutivo, '')))
     FROM dbo.Reembolsos r WITH (NOLOCK)
-    WHERE LTRIM(RTRIM(r.cd_tiquete)) = LTRIM(RTRIM(@cd_tiquete))
+    WHERE r.cd_tiquete = @cd_tiquete OR r.cd_tiquete = LTRIM(RTRIM(@cd_tiquete))
     ORDER BY CASE WHEN r.id_usuario_anul IS NULL THEN 0 ELSE 1 END, r.id DESC;
 
     RETURN @res;
@@ -214,6 +214,8 @@ CREATE PROCEDURE [dbo].[Zeus®spze_VentasDetalladasPorConceptos_FiltroRutas]
 		,@cd_FarebasisReal			VARCHAR(8000)	= NULL -- Filtro FarebasisReal (calculado por regla de aerolínea)
 		,@MostrarSoloReembolsos		VARCHAR(2)		= NULL -- Filtro Reembolsos: 'SI' (solo con reembolso), 'NO' (solo sin reembolso), 'TODOS' o NULL
 		,@SoloReembolsos			VARCHAR(2)		= NULL -- Alias alternativo para @MostrarSoloReembolsos
+		,@ExcluirRutaXXX			VARCHAR(2)		= NULL -- Filtro Excluir Ruta XXX: 'SI' (excluye registros donde la ruta/servicio es XXX), 'NO' (mostrar todo)
+		,@NoMostrarRutaXXX			VARCHAR(2)		= NULL -- Alias alternativo para @ExcluirRutaXXX
 
 AS 
 BEGIN
@@ -411,6 +413,27 @@ BEGIN
 	FROM dbo.Ciudades c WITH(NOLOCK)
 	INNER JOIN dbo.Paises p WITH(NOLOCK) ON p.id = c.id_paises
 	WHERE c.cd_Iata IS NOT NULL AND LTRIM(RTRIM(c.cd_Iata)) <> '' AND p.cd_codigo = 'CO';
+
+	-- Pre-agrupación e indexación de Reembolsos para consulta ultra-rápida (Set-Based)
+	CREATE TABLE #TempReembolsos (
+		cd_tiquete VARCHAR(50) NOT NULL PRIMARY KEY,
+		NumeroReembolso VARCHAR(50) NOT NULL
+	);
+
+	INSERT INTO #TempReembolsos (cd_tiquete, NumeroReembolso)
+	SELECT cd_tiquete, NumeroReembolso
+	FROM (
+		SELECT 
+			LTRIM(RTRIM(r.cd_tiquete)) AS cd_tiquete,
+			RTRIM(LTRIM(r.cd_fuente)) + '-' + RTRIM(LTRIM(ISNULL(r.cd_serie, ''))) + RTRIM(LTRIM(ISNULL(r.cd_consecutivo, ''))) AS NumeroReembolso,
+			ROW_NUMBER() OVER (
+				PARTITION BY LTRIM(RTRIM(r.cd_tiquete)) 
+				ORDER BY CASE WHEN r.id_usuario_anul IS NULL THEN 0 ELSE 1 END, r.id DESC
+			) AS rn
+		FROM dbo.Reembolsos r WITH (NOLOCK)
+		WHERE r.cd_tiquete IS NOT NULL AND LTRIM(RTRIM(r.cd_tiquete)) <> ''
+	) t
+	WHERE t.rn = 1;
 
 	-- Procesamiento optimizado de Filtro Tipos de Documento
 	DECLARE @id_TiposDocumentoFiltro VARCHAR(8000) = ''
@@ -940,13 +963,25 @@ BEGIN
 	DECLARE @FiltroReembolsoOuterSQL VARCHAR(MAX) = ''
 	IF @MostrarSoloReembolsos = 'SI'
 	BEGIN
-		SET @FiltroReembolsoInnerSQL = ' AND (tkt.id IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.Reembolsos rb WITH(NOLOCK) WHERE LTRIM(RTRIM(rb.cd_tiquete)) = LTRIM(RTRIM(tkt.cd_tiquete))))'
+		SET @FiltroReembolsoInnerSQL = ' AND (tkt.id IS NOT NULL AND rb_tkt.cd_tiquete IS NOT NULL)'
 		SET @FiltroReembolsoOuterSQL = '(Facturacion.NumeroReembolso IS NOT NULL AND LTRIM(RTRIM(Facturacion.NumeroReembolso)) <> '''')'
 	END
 	ELSE IF @MostrarSoloReembolsos = 'NO'
 	BEGIN
-		SET @FiltroReembolsoInnerSQL = ' AND (tkt.id IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.Reembolsos rb WITH(NOLOCK) WHERE LTRIM(RTRIM(rb.cd_tiquete)) = LTRIM(RTRIM(tkt.cd_tiquete))))'
+		SET @FiltroReembolsoInnerSQL = ' AND (tkt.id IS NULL OR rb_tkt.cd_tiquete IS NULL)'
 		SET @FiltroReembolsoOuterSQL = '(Facturacion.NumeroReembolso IS NULL OR LTRIM(RTRIM(Facturacion.NumeroReembolso)) = '''')'
+	END
+
+	-- Filtro Excluir Ruta XXX
+	IF @ExcluirRutaXXX IS NULL AND @NoMostrarRutaXXX IS NOT NULL
+		SET @ExcluirRutaXXX = @NoMostrarRutaXXX;
+
+	DECLARE @FiltroRutaXXX_SQL VARCHAR(MAX) = ''
+	DECLARE @FiltroRutaXXX_OuterSQL VARCHAR(MAX) = ''
+	IF @ExcluirRutaXXX = 'SI' OR @ExcluirRutaXXX = '1'
+	BEGIN
+		SET @FiltroRutaXXX_SQL = ' AND (F.Servicio IS NULL OR UPPER(LTRIM(RTRIM(F.Servicio))) <> ''XXX'')'
+		SET @FiltroRutaXXX_OuterSQL = '(Facturacion.Servicio IS NULL OR UPPER(LTRIM(RTRIM(Facturacion.Servicio))) <> ''XXX'') AND (Facturacion.Ruta IS NULL OR UPPER(LTRIM(RTRIM(Facturacion.Ruta))) <> ''XXX'')'
 	END
 
 	DECLARE @FiltroFinalOuterSQL VARCHAR(MAX) = ''
@@ -957,6 +992,8 @@ BEGIN
 			SET @FiltroFinalOuterSQL = @FiltroFinalOuterSQL + ' AND ' + @FiltroFarebasisRealOuterSQL;
 		IF @FiltroReembolsoOuterSQL <> ''
 			SET @FiltroFinalOuterSQL = @FiltroFinalOuterSQL + ' AND ' + @FiltroReembolsoOuterSQL;
+		IF @FiltroRutaXXX_OuterSQL <> ''
+			SET @FiltroFinalOuterSQL = @FiltroFinalOuterSQL + ' AND ' + @FiltroRutaXXX_OuterSQL;
 	END
 	ELSE
 	BEGIN
@@ -965,6 +1002,8 @@ BEGIN
 			SET @OuterConds = @OuterConds + CASE WHEN @OuterConds <> '' THEN ' AND ' ELSE '' END + @FiltroFarebasisRealOuterSQL;
 		IF @FiltroReembolsoOuterSQL <> ''
 			SET @OuterConds = @OuterConds + CASE WHEN @OuterConds <> '' THEN ' AND ' ELSE '' END + @FiltroReembolsoOuterSQL;
+		IF @FiltroRutaXXX_OuterSQL <> ''
+			SET @OuterConds = @OuterConds + CASE WHEN @OuterConds <> '' THEN ' AND ' ELSE '' END + @FiltroRutaXXX_OuterSQL;
 
 		IF @OuterConds <> ''
 			SET @FiltroFinalOuterSQL = ' WHERE ' + @OuterConds;
@@ -1165,9 +1204,9 @@ BEGIN
 			 ,Pais_Cliente = PC.Descripcion
 			 ,DivPol_cliente = DP.Desdivpolitica
 			 ,Especialista = ES.ds_nombre
-			 ,FAREBASIS = CASE WHEN tkt.id IS NOT NULL THEN rtrim(convert(VARCHAR(20),dbo.fnza_Get_TiqueteFareBasis(tkt.id))) ELSE NULL END
-			 ,FarebasisReal = CASE WHEN tkt.id IS NOT NULL THEN dbo.fnza_Get_TiqueteFarebasisReal(tkt.id, rtrim(convert(VARCHAR(100),dbo.fnza_Get_TiqueteFareBasis(tkt.id))), F.cd_EntVend) ELSE NULL END
-			 ,NumeroReembolso = CASE WHEN tkt.id IS NOT NULL THEN dbo.fnza_Get_TiqueteReembolso(tkt.cd_tiquete) ELSE NULL END
+			 ,FAREBASIS = fb_calc.FB_Val
+			 ,FarebasisReal = CASE WHEN tkt.id IS NOT NULL AND fb_calc.FB_Val IS NOT NULL AND fb_calc.FB_Val <> '''' THEN dbo.fnza_Get_TiqueteFarebasisReal(tkt.id, fb_calc.FB_Val, F.cd_EntVend) ELSE NULL END
+			 ,NumeroReembolso = CASE WHEN tkt.id IS NOT NULL THEN rb_tkt.NumeroReembolso ELSE NULL END
 			 FROM dbo.fnza_FacturacionMejorada('
 			+convert(varchar,@in_nacionalidad)+','
 			+convert(varchar,@Descuento)+','
@@ -1205,6 +1244,8 @@ BEGIN
 			LEFT JOIN Usuario U ON U.id = f.id_usuario
 			LEFT JOIN Especialista Es ON Es.id = f.id_Especialista
 			LEFT JOIN dbo.tiquetes tkt WITH(NOLOCK) ON tkt.cd_tiquete = F.Documento AND tkt.id_fac_factura = F.id
+			LEFT JOIN #TempReembolsos rb_tkt WITH(NOLOCK) ON rb_tkt.cd_tiquete = tkt.cd_tiquete
+			OUTER APPLY (SELECT FB_Val = CASE WHEN tkt.id IS NOT NULL THEN RTRIM(CONVERT(VARCHAR(100), dbo.fnza_Get_TiqueteFareBasis(tkt.id))) ELSE NULL END) fb_calc
 			LEFT JOIN dbo.TiposDocumento TD WITH(NOLOCK) ON TD.id = tkt.id_TiposDocumento
 			OUTER APPLY dbo.fnza_TotalServicio_TiqueteTable(F.id,NULL,F.Documento,'+CASE WHEN ISNULL(@ds_feeocultos ,'')='' THEN 'NULL' ELSE ''''+@ds_feeocultos +'''' END+') AS srv
 			'+CASE WHEN @in_MostrarTAOCEMColumnas=1 THEN 'OUTER APPLY dbo.fnza_TaoCemScr_TiqueteTable(F.id,NULL,F.Documento) AS TCS' ELSE '' END+'
@@ -1219,7 +1260,7 @@ BEGIN
 			'+CASE WHEN ISNULL(@ds_feeocultos,'')<>'' THEN 'AND (C.cd_codigo NOT IN (SELECT codigo FROM dbo.fnSplit('''+@ds_feeocultos+''','','',0,1)) OR tkt.id IS NULL)' ELSE '' END+'
 			'+CASE WHEN @in_MostrarTAOCEMColumnas=1 THEN 'AND (C.cd_codigo NOT IN(''CAN'',''CAI'',''CEM'') OR tkt.id IS NULL)' ELSE '' END+'
 			'+CASE WHEN ISNULL(@id_TiposDocumentoFiltro,'')<>'' THEN 'AND (tkt.id_TiposDocumento IN (SELECT CONVERT(INT, codigo) FROM dbo.fnSplit('''+@id_TiposDocumentoFiltro+''','','',0,1)))' ELSE '' END+'
-			'+ @FiltroRutaSQL +' '+ @FiltroFechasVueloSQL +' '+ @FiltroFareBasisSQL +' '+ @FiltroRevisadosSQL +' '+ @FiltroReembolsoInnerSQL
+			'+ @FiltroRutaSQL +' '+ @FiltroFechasVueloSQL +' '+ @FiltroFareBasisSQL +' '+ @FiltroRevisadosSQL +' '+ @FiltroReembolsoInnerSQL +' '+ @FiltroRutaXXX_SQL
 	
 	-- Subbloque Remisiones (Solo se compila y ejecuta si se solicitaron remisiones)
 	DECLARE @QueryRemisiones VARCHAR(MAX) = ''
@@ -1417,9 +1458,9 @@ BEGIN
 			 ,Pais_Cliente = PC.Descripcion
 			 ,DivPol_cliente = DP.Desdivpolitica
 			 ,Especialista = ES.ds_nombre
-			 ,FAREBASIS = CASE WHEN tkt.id IS NOT NULL THEN convert(varchar(20),dbo.fnza_Get_TiqueteFareBasis(tkt.id)) ELSE NULL END
-			 ,FarebasisReal = CASE WHEN tkt.id IS NOT NULL THEN dbo.fnza_Get_TiqueteFarebasisReal(tkt.id, convert(VARCHAR(100),dbo.fnza_Get_TiqueteFareBasis(tkt.id)), F.cd_EntVend) ELSE NULL END
-			 ,NumeroReembolso = CASE WHEN tkt.id IS NOT NULL THEN dbo.fnza_Get_TiqueteReembolso(tkt.cd_tiquete) ELSE NULL END
+			 ,FAREBASIS = fb_calc.FB_Val
+			 ,FarebasisReal = CASE WHEN tkt.id IS NOT NULL AND fb_calc.FB_Val IS NOT NULL AND fb_calc.FB_Val <> '''' THEN dbo.fnza_Get_TiqueteFarebasisReal(tkt.id, fb_calc.FB_Val, F.cd_EntVend) ELSE NULL END
+			 ,NumeroReembolso = CASE WHEN tkt.id IS NOT NULL THEN rb_tkt.NumeroReembolso ELSE NULL END
 		FROM dbo.fnza_RemisionMejorada('
 			+convert(varchar,@in_nacionalidad)+','
 			+convert(varchar,@Descuento)+','
@@ -1458,6 +1499,8 @@ BEGIN
 			LEFT JOIN Usuario U ON U.id = f.id_usuario
 			LEFT JOIN Especialista Es ON Es.id = f.id_Especialista
 			LEFT JOIN dbo.tiquetes tkt WITH(NOLOCK) ON tkt.cd_tiquete = F.Documento AND tkt.id_fac_remision = F.id
+			LEFT JOIN #TempReembolsos rb_tkt WITH(NOLOCK) ON rb_tkt.cd_tiquete = tkt.cd_tiquete
+			OUTER APPLY (SELECT FB_Val = CASE WHEN tkt.id IS NOT NULL THEN RTRIM(CONVERT(VARCHAR(100), dbo.fnza_Get_TiqueteFareBasis(tkt.id))) ELSE NULL END) fb_calc
 			LEFT JOIN dbo.TiposDocumento TD WITH(NOLOCK) ON TD.id = tkt.id_TiposDocumento
 			OUTER APPLY dbo.fnza_TotalServicio_TiqueteTable(NULL,F.id,F.Documento,'+CASE WHEN ISNULL(@ds_feeocultos ,'')='' THEN 'NULL' ELSE ''''+@ds_feeocultos +'''' END+') AS srv
 			'+CASE WHEN @in_MostrarTAOCEMColumnas=1 THEN 'OUTER APPLY dbo.fnza_TaoCemScr_TiqueteTable(NULL,F.id,F.Documento) AS TCS' ELSE '' END+'
@@ -1472,7 +1515,7 @@ BEGIN
 			'+CASE WHEN ISNULL(@ds_feeocultos,'')<>'' THEN 'AND (C.cd_codigo NOT IN (SELECT codigo FROM dbo.fnSplit('''+@ds_feeocultos+''','','',0,1)) OR tkt.id IS NULL)' ELSE '' END+'
 			'+CASE WHEN @in_MostrarTAOCEMColumnas=1 THEN 'AND (C.cd_codigo NOT IN(''CAN'',''CAI'',''CEM'') OR tkt.id IS NULL)' ELSE '' END+'
 			'+CASE WHEN ISNULL(@id_TiposDocumentoFiltro,'')<>'' THEN 'AND (tkt.id_TiposDocumento IN (SELECT CONVERT(INT, codigo) FROM dbo.fnSplit('''+@id_TiposDocumentoFiltro+''','','',0,1)))' ELSE '' END+'
-			'+ @FiltroRutaSQL +' '+ @FiltroFechasVueloSQL +' '+ @FiltroFareBasisSQL +' '+ @FiltroRevisadosSQL +' '+ @FiltroReembolsoInnerSQL
+			'+ @FiltroRutaSQL +' '+ @FiltroFechasVueloSQL +' '+ @FiltroFareBasisSQL +' '+ @FiltroRevisadosSQL +' '+ @FiltroReembolsoInnerSQL +' '+ @FiltroRutaXXX_SQL
 	END
 
 	-- Subbloque Cotizaciones (Solo se compila y ejecuta si se solicitaron etapas de cotización)
@@ -1650,7 +1693,7 @@ BEGIN
 				   '+CASE WHEN ISNULL(@ds_conceptosunificados,'')<>'' THEN 'AND (CF.cd_codigo NOT IN (SELECT codigo FROM dbo.fnSplit('''+@ds_conceptosunificados+''','','',0,1)))' ELSE '' END+'
 				   '+CASE WHEN ISNULL(@ds_feeocultos,'')<>'' THEN 'AND (cf.cd_codigo NOT IN (SELECT codigo FROM dbo.fnSplit('''+@ds_feeocultos+''','','',0,1)) OR CS.cd_tiquete IS NULL)' ELSE '' END+'
 				   '+CASE WHEN ISNULL(@id_TiposDocumentoFiltro,'')<>'' THEN 'AND (tkt.id_TiposDocumento IN (SELECT CONVERT(INT, codigo) FROM dbo.fnSplit('''+@id_TiposDocumentoFiltro+''','','',0,1)))' ELSE '' END+'
-			' + @FiltroFechasVueloCotSQL + CASE WHEN @MostrarSoloRevisados = 'SI' OR @cd_FareBasis IS NOT NULL OR @cd_FarebasisReal IS NOT NULL OR @MostrarSoloReembolsos = 'SI' THEN ' AND 1 = 0' ELSE '' END
+			' + @FiltroFechasVueloCotSQL + CASE WHEN @MostrarSoloRevisados = 'SI' OR @cd_FareBasis IS NOT NULL OR @cd_FarebasisReal IS NOT NULL OR @MostrarSoloReembolsos = 'SI' THEN ' AND 1 = 0' ELSE '' END + CASE WHEN @ExcluirRutaXXX = 'SI' OR @ExcluirRutaXXX = '1' THEN ' AND (cs.ds_servicio IS NULL OR UPPER(LTRIM(RTRIM(cs.ds_servicio))) <> ''XXX'')' ELSE '' END
 	END
 
 	-- Subbloque Notas de Crédito Parcial (Solo se compila y ejecuta si se solicitaron anulaciones)
@@ -1846,9 +1889,9 @@ BEGIN
 			  ,Pais_Cliente = PC.Descripcion
 			  ,DivPol_cliente = DP.Desdivpolitica
 			  ,Especialista = ES.ds_nombre
-			  ,FAREBASIS = CASE WHEN tkt.id IS NOT NULL THEN convert(varchar,dbo.fnza_Get_TiqueteFareBasis(tkt.id)) ELSE NULL END
-			  ,FarebasisReal = CASE WHEN tkt.id IS NOT NULL THEN dbo.fnza_Get_TiqueteFarebasisReal(tkt.id, convert(VARCHAR(100),dbo.fnza_Get_TiqueteFareBasis(tkt.id)), F.cd_EntVend) ELSE NULL END
-			  ,NumeroReembolso = CASE WHEN tkt.id IS NOT NULL THEN dbo.fnza_Get_TiqueteReembolso(tkt.cd_tiquete) ELSE NULL END
+			  ,FAREBASIS = fb_calc.FB_Val
+			  ,FarebasisReal = CASE WHEN tkt.id IS NOT NULL AND fb_calc.FB_Val IS NOT NULL AND fb_calc.FB_Val <> '''' THEN dbo.fnza_Get_TiqueteFarebasisReal(tkt.id, fb_calc.FB_Val, F.cd_EntVend) ELSE NULL END
+			  ,NumeroReembolso = CASE WHEN tkt.id IS NOT NULL THEN rb_tkt.NumeroReembolso ELSE NULL END
 		FROM dbo.fnza_NotaCreditoParcial('
 			+convert(varchar,@in_nacionalidad)+','
 			+convert(varchar,@Descuento)+','
@@ -1885,6 +1928,8 @@ BEGIN
 			LEFT JOIN Usuario U ON U.id = f.id_usuario
 			LEFT JOIN Especialista Es ON Es.id = f.id_Especialista
 			LEFT JOIN dbo.tiquetes tkt WITH(NOLOCK) ON tkt.cd_tiquete = F.Documento 
+			LEFT JOIN #TempReembolsos rb_tkt WITH(NOLOCK) ON rb_tkt.cd_tiquete = tkt.cd_tiquete
+			OUTER APPLY (SELECT FB_Val = CASE WHEN tkt.id IS NOT NULL THEN RTRIM(CONVERT(VARCHAR(100), dbo.fnza_Get_TiqueteFareBasis(tkt.id))) ELSE NULL END) fb_calc
 			LEFT JOIN dbo.TiposDocumento TD WITH(NOLOCK) ON TD.id = tkt.id_TiposDocumento
 			OUTER APPLY dbo.fnza_TotalServicio_TiqueteNotaCreditoParcialTable(F.id,F.Documento,'+CASE WHEN ISNULL(@ds_feeocultos ,'')='' THEN 'NULL' ELSE ''''+@ds_feeocultos +'''' END+') AS srv
 			'+CASE WHEN @in_MostrarTAOCEMColumnas=1 THEN 'OUTER APPLY dbo.fnza_TaoCemScr_TiqueteNotaCreditoParcialTable(F.id,F.Documento) AS TCS' ELSE '' END+'
@@ -1899,7 +1944,7 @@ BEGIN
 			'+CASE WHEN ISNULL(@ds_feeocultos,'')<>'' THEN 'AND (C.cd_codigo NOT IN (SELECT codigo FROM dbo.fnSplit('''+@ds_feeocultos+''','','',0,1)) OR tkt.id IS NULL)' ELSE '' END+'
 			'+CASE WHEN @in_MostrarTAOCEMColumnas=1 THEN 'AND (C.cd_codigo NOT IN(''CAN'',''CAI'',''CEM'') OR tkt.id IS NULL)' ELSE '' END+'
 			'+CASE WHEN ISNULL(@id_TiposDocumentoFiltro,'')<>'' THEN 'AND (tkt.id_TiposDocumento IN (SELECT CONVERT(INT, codigo) FROM dbo.fnSplit('''+@id_TiposDocumentoFiltro+''','','',0,1)))' ELSE '' END+'
-			'+ @FiltroRutaSQL +' '+ @FiltroFechasVueloSQL +' '+ @FiltroFareBasisSQL +' '+ @FiltroRevisadosSQL +' '+ @FiltroReembolsoInnerSQL
+			'+ @FiltroRutaSQL +' '+ @FiltroFechasVueloSQL +' '+ @FiltroFareBasisSQL +' '+ @FiltroRevisadosSQL +' '+ @FiltroReembolsoInnerSQL +' '+ @FiltroRutaXXX_SQL
 	END
 
 	--------------------------------------------------------------------------------------------------
@@ -2101,5 +2146,6 @@ BEGIN
 	IF OBJECT_ID('tempdb..#TempIataItinerario') IS NOT NULL DROP TABLE #TempIataItinerario;
 	IF OBJECT_ID('tempdb..#TempCiudadesExterior') IS NOT NULL DROP TABLE #TempCiudadesExterior;
 	IF OBJECT_ID('tempdb..#TempCiudadesColombia') IS NOT NULL DROP TABLE #TempCiudadesColombia;
+	IF OBJECT_ID('tempdb..#TempReembolsos') IS NOT NULL DROP TABLE #TempReembolsos;
 	
 END

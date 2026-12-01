@@ -31,7 +31,30 @@ console.log('===================================================================
 
 // 1. CONFIGURACIÓN Y ENTORNO
 console.log('[CAPA 1] Verificando Archivos de Configuración y Entorno...');
-const CONFIG_FILES = ['package.json', 'tsconfig.json', 'next.config.mjs', 'postcss.config.mjs', '.env', '.env.example', 'iniciar.bat', 'IniciarBaseDatos.bat'];
+const CONFIG_FILES = [
+    'package.json',
+    'tsconfig.json',
+    'next.config.mjs',
+    'postcss.config.mjs',
+    '.env',
+    '.env.example',
+    'iniciar.bat',
+    'IniciarBaseDatos.bat',
+    'Crear_Bases_Datos_Dual.bat',
+    'GenerarSetup.bat',
+    'GenerarActualizador.bat',
+    'Instalar_Korex_Analytics.bat',
+    'Actualizar_Korex_Analytics.bat',
+    'deploy/Generar_Empaquetado.ps1',
+    'deploy/Korex_Analytics.iss',
+    'deploy/Korex_Analytics_Update.iss',
+    'deploy/Setup_KorexAnalytics.ps1',
+    'deploy/Update_KorexAnalytics.ps1',
+    'Sincronizar_Produccion_Colaereo.bat',
+    'scripts/init_dual_databases.js',
+    'scripts/db_validator.js',
+    'scripts/sincronizar_produccion_colaereo.js'
+];
 CONFIG_FILES.forEach(f => {
     const fullPath = path.join(ROOT_DIR, f);
     assertCheck(`Archivo ${f} existe`, fs.existsSync(fullPath));

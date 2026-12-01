@@ -1,6 +1,6 @@
 import { NextResponse, NextRequest } from 'next/server';
 
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
     const { pathname } = req.nextUrl;
 
     // 1. Rutas públicas del sistema e infraestructura que NUNCA se bloquean
@@ -28,6 +28,16 @@ export async function middleware(req: NextRequest) {
         }
     }
 
+    // Helper para redirigir respetando el Host y Protocolo original del cliente (IIS Proxy / Intranet)
+    function buildRedirectUrl(destination: string): URL {
+        const hostHeader = req.headers.get('x-forwarded-host') || req.headers.get('host');
+        const protoHeader = req.headers.get('x-forwarded-proto') || (req.nextUrl?.protocol ? req.nextUrl.protocol.replace(':', '') : 'http');
+        if (hostHeader) {
+            return new URL(destination, `${protoHeader}://${hostHeader}`);
+        }
+        return new URL(destination, req.url);
+    }
+
     // Si la licencia no está activa o expiró, bloquear acceso y dirigir a /licencia-expirada
     if (isLicenseBlocked) {
         if (pathname.startsWith('/api')) {
@@ -36,7 +46,7 @@ export async function middleware(req: NextRequest) {
                 { status: 402 } // Payment Required
             );
         }
-        const redirectLic = NextResponse.redirect(new URL('/licencia-expirada', req.url));
+        const redirectLic = NextResponse.redirect(buildRedirectUrl('/licencia-expirada'));
         if (!licExpCookie) {
             redirectLic.cookies.set('kax_lic_exp', 'UNLICENSED', { path: '/' });
         }
@@ -50,7 +60,7 @@ export async function middleware(req: NextRequest) {
         if (pathname.startsWith('/api')) {
             return NextResponse.json({ message: 'No autorizado. Se requiere iniciar sesión.' }, { status: 401 });
         }
-        return NextResponse.redirect(new URL('/login', req.url));
+        return NextResponse.redirect(buildRedirectUrl('/login'));
     }
 
     return NextResponse.next();

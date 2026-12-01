@@ -108,6 +108,7 @@ BEGIN
         [filterConfig] NVARCHAR(MAX) NULL,   -- JSON con orden y visibilidad de filtros
         [columnConfigs] NVARCHAR(MAX) NULL,  -- JSON con renombrado y visibilidad de columnas
         [selectedTotals] NVARCHAR(MAX) NULL, -- JSON con columnas de totales
+        [dashboardsConfig] NVARCHAR(MAX) NULL, -- JSON con tableros analíticos específicos de esta plantilla
         [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_KAX_ExecutionPreset_CreatedAt DEFAULT SYSUTCDATETIME(),
         [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_KAX_ExecutionPreset_UpdatedAt DEFAULT SYSUTCDATETIME(),
         CONSTRAINT UQ_KAX_ExecutionPreset_User_Proc_Name UNIQUE ([userId], [procedureId], [name])
@@ -159,3 +160,58 @@ BEGIN
     CREATE NONCLUSTERED INDEX IX_KAX_SystemAuditLog_Action ON dbo.[KAX_SystemAuditLog]([action], [createdAt] DESC);
     CREATE NONCLUSTERED INDEX IX_KAX_SystemAuditLog_User ON dbo.[KAX_SystemAuditLog]([userId]);
 END;
+
+-- 9. TABLA: KAX_Dashboard (Tableros Analíticos Configurables y Widgets Guardados)
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'KAX_Dashboard' AND schema_id = SCHEMA_ID('dbo'))
+BEGIN
+    CREATE TABLE dbo.[KAX_Dashboard] (
+        [id] INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_KAX_Dashboard PRIMARY KEY CLUSTERED,
+        [procedureId] INT NOT NULL CONSTRAINT FK_KAX_Dashboard_Procedure FOREIGN KEY REFERENCES dbo.[KAX_ExecutionProcedure]([id]) ON DELETE CASCADE,
+        [userId] INT NOT NULL CONSTRAINT FK_KAX_Dashboard_User FOREIGN KEY REFERENCES dbo.[KAX_User]([id]) ON DELETE CASCADE,
+        [name] NVARCHAR(150) NOT NULL,
+        [description] NVARCHAR(255) NULL,
+        [layoutConfig] NVARCHAR(MAX) NULL,   -- JSON con grid layout y filtros globales
+        [widgetsConfig] NVARCHAR(MAX) NOT NULL, -- JSON con arreglo de widgets (KPIs, Charts, Tablas dinámicas)
+        [isDefault] BIT NOT NULL CONSTRAINT DF_KAX_Dashboard_IsDefault DEFAULT 0,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_KAX_Dashboard_CreatedAt DEFAULT SYSUTCDATETIME(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_KAX_Dashboard_UpdatedAt DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT UQ_KAX_Dashboard_User_Proc_Name UNIQUE ([userId], [procedureId], [name])
+    );
+    CREATE NONCLUSTERED INDEX IX_KAX_Dashboard_ProcId ON dbo.[KAX_Dashboard]([procedureId]);
+    CREATE NONCLUSTERED INDEX IX_KAX_Dashboard_UserId ON dbo.[KAX_Dashboard]([userId]);
+END;
+
+-- 10. TABLA: KAX_License (Control Criptográfico de Licenciamiento del Software)
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'KAX_License' AND schema_id = SCHEMA_ID('dbo'))
+BEGIN
+    CREATE TABLE dbo.[KAX_License] (
+        [id] INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_KAX_License PRIMARY KEY CLUSTERED,
+        [clientName] NVARCHAR(255) NOT NULL,
+        [nit] NVARCHAR(50) NOT NULL,
+        [licenseKey] NVARCHAR(MAX) NOT NULL,
+        [expirationDate] DATE NOT NULL,
+        [issuedDate] DATE NULL,
+        [status] NVARCHAR(50) NOT NULL CONSTRAINT DF_KAX_License_Status DEFAULT 'ACTIVE',
+        [activatedAt] DATETIME2 NOT NULL CONSTRAINT DF_KAX_License_ActivatedAt DEFAULT SYSUTCDATETIME(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_KAX_License_UpdatedAt DEFAULT SYSUTCDATETIME()
+    );
+END;
+
+-- 11. TABLA: KAX_FareBasisRule (Maestro de Configuración de Extracción de Fare Basis por Aerolínea)
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'KAX_FareBasisRule' AND schema_id = SCHEMA_ID('dbo'))
+BEGIN
+    CREATE TABLE dbo.[KAX_FareBasisRule] (
+        [id] INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_KAX_FareBasisRule PRIMARY KEY CLUSTERED,
+        [airlineCode] NVARCHAR(20) NOT NULL CONSTRAINT UQ_KAX_FareBasisRule_Code UNIQUE,
+        [airlineName] NVARCHAR(150) NOT NULL,
+        [startPos] INT NOT NULL CONSTRAINT DF_KAX_FareBasisRule_StartPos DEFAULT 1,
+        [length] INT NOT NULL CONSTRAINT DF_KAX_FareBasisRule_Length DEFAULT 2,
+        [separator] NVARCHAR(10) NOT NULL CONSTRAINT DF_KAX_FareBasisRule_Separator DEFAULT '/',
+        [isActive] BIT NOT NULL CONSTRAINT DF_KAX_FareBasisRule_IsActive DEFAULT 1,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_KAX_FareBasisRule_CreatedAt DEFAULT SYSUTCDATETIME(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_KAX_FareBasisRule_UpdatedAt DEFAULT SYSUTCDATETIME()
+    );
+    CREATE NONCLUSTERED INDEX IX_KAX_FareBasisRule_AirlineCode ON dbo.[KAX_FareBasisRule]([airlineCode]);
+    CREATE NONCLUSTERED INDEX IX_KAX_FareBasisRule_IsActive ON dbo.[KAX_FareBasisRule]([isActive]);
+END;
+
