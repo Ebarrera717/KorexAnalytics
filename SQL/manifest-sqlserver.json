@@ -1,9 +1,9 @@
 {
   "engine": "SQLSERVER",
   "version": "1.0.0",
-  "generatedAt": "2026-10-09T18:04:04.033Z",
-  "expectedTablesCount": 11,
-  "expectedProceduresCount": 14,
+  "generatedAt": "2026-12-02T22:37:12.718Z",
+  "expectedTablesCount": 12,
+  "expectedProceduresCount": 17,
   "files": [
     {
       "file": "01_CreateDatabase.sql",
@@ -12,8 +12,8 @@
     },
     {
       "file": "02_Tables.sql",
-      "sha256": "5c207a0f48c2d2d3883615130135355aff999999a629e0693fed076715b89294",
-      "bytes": 14098
+      "sha256": "491038bef3bcdf0fc1511ca8ef14f03f1b96dbc697c21bbbcb5b158bc83195c9",
+      "bytes": 15423
     },
     {
       "file": "03_InitialData.sql",
@@ -22,8 +22,8 @@
     },
     {
       "file": "04_StoredProcedures.sql",
-      "sha256": "416d06a9afd8d5be3fbccd7772f67f032d9e5902e3176e3fce2fb652438f7717",
-      "bytes": 13294
+      "sha256": "ecd938f262e9bc546d183c3e1af1e6fe86f4c0078ddabb245dc7a4bc2f199a77",
+      "bytes": 16803
     }
   ],
   "tables": [
@@ -37,7 +37,8 @@
     "KAX_SystemAuditLog",
     "KAX_Dashboard",
     "KAX_License",
-    "KAX_FareBasisRule"
+    "KAX_FareBasisRule",
+    "KAX_AirlineClassCategory"
   ],
   "procedures": [
     "spKAX_RegistrarInicioEjecucion",
@@ -53,7 +54,10 @@
     "spKAX_RoleListar",
     "spKAX_FareBasisRuleListar",
     "spKAX_FareBasisRuleGuardar",
-    "spKAX_FareBasisRuleEliminar"
+    "spKAX_FareBasisRuleEliminar",
+    "spKAX_AirlineClassCategoryListar",
+    "spKAX_AirlineClassCategoryGuardar",
+    "spKAX_AirlineClassCategoryEliminar"
   ],
-  "masterSha256": "c077c629f1e2247197f84f8d0e100d01897f4f3872d30f65bb9614b51067ff16"
+  "masterSha256": "038ce0e1e3587e3aeb89ee6bfbb7b55b291f791709c5c590e151e3130e7cd11c"
 }

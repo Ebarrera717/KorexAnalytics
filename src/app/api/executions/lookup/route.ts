@@ -18,6 +18,13 @@ export async function GET(req: NextRequest) {
             return NextResponse.json({ message: 'El parámetro "type" es requerido.' }, { status: 400 });
         }
 
+        // Lookup interno de Korex Analytics: Categorías de Clases por Aerolínea
+        if (type === 'categoriasaerolinea') {
+            const { AirlineCategoryService } = await import('@/lib/airline-category-service');
+            const items = await AirlineCategoryService.getDistinctCategoryNames(search);
+            return NextResponse.json(items);
+        }
+
         let profile = null;
         if (profileId) {
             profile = await SQLProfilesService.getProfileById(Number(profileId));

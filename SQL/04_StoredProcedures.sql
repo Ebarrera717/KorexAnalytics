@@ -516,4 +516,111 @@ BEGIN
 END;
 GO
 
+-- 16. SP: spKAX_AirlineClassCategoryListar
+CREATE OR ALTER PROCEDURE dbo.spKAX_AirlineClassCategoryListar
+    @isActive BIT = NULL,
+    @search NVARCHAR(100) = NULL,
+    @airlineCode NVARCHAR(20) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        c.[id],
+        c.[airlineCode],
+        c.[airlineName],
+        c.[categoryName],
+        c.[classes],
+        c.[isActive],
+        c.[createdAt],
+        c.[updatedAt]
+    FROM dbo.[KAX_AirlineClassCategory] c
+    WHERE (@isActive IS NULL OR c.[isActive] = @isActive)
+      AND (@airlineCode IS NULL OR LTRIM(RTRIM(@airlineCode)) = '' OR UPPER(LTRIM(RTRIM(c.[airlineCode]))) = UPPER(LTRIM(RTRIM(@airlineCode))))
+      AND (
+          @search IS NULL OR LTRIM(RTRIM(@search)) = ''
+          OR c.[airlineCode] LIKE '%' + LTRIM(RTRIM(@search)) + '%'
+          OR c.[airlineName] LIKE '%' + LTRIM(RTRIM(@search)) + '%'
+          OR c.[categoryName] LIKE '%' + LTRIM(RTRIM(@search)) + '%'
+          OR c.[classes] LIKE '%' + LTRIM(RTRIM(@search)) + '%'
+      )
+    ORDER BY c.[airlineName] ASC, c.[categoryName] ASC;
+END;
+GO
+
+-- 17. SP: spKAX_AirlineClassCategoryGuardar
+CREATE OR ALTER PROCEDURE dbo.spKAX_AirlineClassCategoryGuardar
+    @id INT = NULL,
+    @airlineCode NVARCHAR(20),
+    @airlineName NVARCHAR(150),
+    @categoryName NVARCHAR(100),
+    @classes NVARCHAR(500),
+    @isActive BIT = 1,
+    @savedId INT OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SET @airlineCode = UPPER(LTRIM(RTRIM(@airlineCode)));
+    SET @airlineName = LTRIM(RTRIM(@airlineName));
+    SET @categoryName = LTRIM(RTRIM(@categoryName));
+    SET @classes = UPPER(REPLACE(LTRIM(RTRIM(@classes)), ' ', ''));
+
+    IF @id IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.[KAX_AirlineClassCategory] WHERE [id] = @id)
+    BEGIN
+        UPDATE dbo.[KAX_AirlineClassCategory]
+        SET [airlineCode] = @airlineCode,
+            [airlineName] = @airlineName,
+            [categoryName] = @categoryName,
+            [classes] = @classes,
+            [isActive] = @isActive,
+            [updatedAt] = SYSUTCDATETIME()
+        WHERE [id] = @id;
+
+        SET @savedId = @id;
+    END
+    ELSE
+    BEGIN
+        IF EXISTS (
+            SELECT 1 FROM dbo.[KAX_AirlineClassCategory]
+            WHERE UPPER([airlineCode]) = @airlineCode AND UPPER([categoryName]) = UPPER(@categoryName)
+        )
+        BEGIN
+            UPDATE dbo.[KAX_AirlineClassCategory]
+            SET [airlineName] = @airlineName,
+                [classes] = @classes,
+                [isActive] = @isActive,
+                [updatedAt] = SYSUTCDATETIME()
+            WHERE UPPER([airlineCode]) = @airlineCode AND UPPER([categoryName]) = UPPER(@categoryName);
+
+            SELECT @savedId = [id]
+            FROM dbo.[KAX_AirlineClassCategory]
+            WHERE UPPER([airlineCode]) = @airlineCode AND UPPER([categoryName]) = UPPER(@categoryName);
+        END
+        ELSE
+        BEGIN
+            INSERT INTO dbo.[KAX_AirlineClassCategory] (
+                [airlineCode], [airlineName], [categoryName], [classes], [isActive], [createdAt], [updatedAt]
+            )
+            VALUES (
+                @airlineCode, @airlineName, @categoryName, @classes, @isActive, SYSUTCDATETIME(), SYSUTCDATETIME()
+            );
+
+            SET @savedId = SCOPE_IDENTITY();
+        END;
+    END;
+END;
+GO
+
+-- 18. SP: spKAX_AirlineClassCategoryEliminar
+CREATE OR ALTER PROCEDURE dbo.spKAX_AirlineClassCategoryEliminar
+    @id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DELETE FROM dbo.[KAX_AirlineClassCategory] WHERE [id] = @id;
+END;
+GO
+
+
 

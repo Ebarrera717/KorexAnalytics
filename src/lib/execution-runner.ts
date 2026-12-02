@@ -172,6 +172,65 @@ export class ExecutionRunner {
                         });
                     }
                 }
+
+                // 4.4 Filtrado de respaldo en memoria si se solicitó ExcluirCombinacionAerolinea
+                const combParamKey = Object.keys(req.parameters || {}).find(k =>
+                    k.toLowerCase() === 'excluircombinacionaerolinea' ||
+                    k.toLowerCase() === 'nomostrarcombinacionaerolinea'
+                );
+                if (combParamKey) {
+                    const cVal = String(req.parameters[combParamKey] || '').trim().toUpperCase();
+                    if (cVal === 'SI' || cVal === '1' || cVal === 'TRUE') {
+                        finalData = finalData.filter((row: any) => {
+                            const comb = row.CombinacionAerolinea ?? row.combinacionAerolinea ?? row.combinacionaerolinea;
+                            return !comb || String(comb).trim().toUpperCase() !== 'COMBINADA';
+                        });
+                    }
+                }
+
+                // 4.5 Garantía universal de columna CategoriaAerolinea y filtrado por categorías marcadas
+                const hasClaseCol = finalData.length > 0 && Object.keys(finalData[0]).some(k => k.toLowerCase() === 'clase');
+                if (hasClaseCol) {
+                    let activeCatRules: any[] = [];
+                    try {
+                        const { AirlineCategoryService } = await import('./airline-category-service');
+                        activeCatRules = await AirlineCategoryService.getAllCategories(true);
+                        if (activeCatRules.length > 0) {
+                            finalData = finalData.map((row: any) => {
+                                const existing = row.CategoriaAerolinea ?? row.categoriaAerolinea ?? '';
+                                if (existing && String(existing).trim() !== '') {
+                                    return row;
+                                }
+                                const calculated = AirlineCategoryService.computeCategoriaAerolinea(
+                                    row.Clase ?? row.clase,
+                                    row.Aerolinea ?? row.aerolinea,
+                                    row.EntVendedora ?? row.entVendedora,
+                                    activeCatRules
+                                );
+                                return { ...row, CategoriaAerolinea: calculated };
+                            });
+                        }
+                    } catch (_) {}
+                }
+
+                const catParamKey = Object.keys(req.parameters || {}).find(k =>
+                    k.toLowerCase() === 'cd_categoriaaerolinea' ||
+                    k.toLowerCase() === 'categoriaaerolinea'
+                );
+                if (catParamKey) {
+                    const catVal = String(req.parameters[catParamKey] || '').trim().toUpperCase();
+                    if (catVal && catVal !== 'TODOS' && catVal !== 'TODAS' && catVal !== 'ALL' && catVal !== '0') {
+                        const targetCats = catVal.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+                        if (targetCats.length > 0) {
+                            finalData = finalData.filter((row: any) => {
+                                const rowCat = String(row.CategoriaAerolinea ?? row.categoriaAerolinea ?? '').trim().toUpperCase();
+                                if (!rowCat) return false;
+                                const rowCatParts = rowCat.split('/').map(p => p.trim()).filter(Boolean);
+                                return targetCats.some(tc => rowCatParts.includes(tc));
+                            });
+                        }
+                    }
+                }
             }
 
             const elapsedTime = Date.now() - startTime;

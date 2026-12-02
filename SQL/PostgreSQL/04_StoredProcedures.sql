@@ -512,4 +512,117 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- 16. FUNCIÓN: spkax_airlineclasscategorylistar
+CREATE OR REPLACE FUNCTION public.spkax_airlineclasscategorylistar(
+    p_isactive BOOLEAN DEFAULT NULL,
+    p_search VARCHAR DEFAULT NULL,
+    p_airlinecode VARCHAR DEFAULT NULL
+)
+RETURNS TABLE (
+    "id" INT,
+    "airlineCode" VARCHAR,
+    "airlineName" VARCHAR,
+    "categoryName" VARCHAR,
+    "classes" VARCHAR,
+    "isActive" BOOLEAN,
+    "createdAt" TIMESTAMPTZ,
+    "updatedAt" TIMESTAMPTZ
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT
+        c."id",
+        c."airlineCode",
+        c."airlineName",
+        c."categoryName",
+        c."classes",
+        c."isActive",
+        c."createdAt",
+        c."updatedAt"
+    FROM public."KAX_AirlineClassCategory" c
+    WHERE (p_isactive IS NULL OR c."isActive" = p_isactive)
+      AND (p_airlinecode IS NULL OR TRIM(p_airlinecode) = '' OR UPPER(TRIM(c."airlineCode")) = UPPER(TRIM(p_airlinecode)))
+      AND (
+          p_search IS NULL OR TRIM(p_search) = ''
+          OR c."airlineCode" ILIKE '%' || TRIM(p_search) || '%'
+          OR c."airlineName" ILIKE '%' || TRIM(p_search) || '%'
+          OR c."categoryName" ILIKE '%' || TRIM(p_search) || '%'
+          OR c."classes" ILIKE '%' || TRIM(p_search) || '%'
+      )
+    ORDER BY c."airlineName" ASC, c."categoryName" ASC;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 17. FUNCIÓN: spkax_airlineclasscategoryguardar
+CREATE OR REPLACE FUNCTION public.spkax_airlineclasscategoryguardar(
+    p_id INT,
+    p_airlinecode VARCHAR,
+    p_airlinename VARCHAR,
+    p_categoryname VARCHAR,
+    p_classes VARCHAR,
+    p_isactive BOOLEAN DEFAULT TRUE
+)
+RETURNS INT AS $$
+DECLARE
+    v_code VARCHAR;
+    v_name VARCHAR;
+    v_cat VARCHAR;
+    v_classes VARCHAR;
+    v_saved_id INT;
+BEGIN
+    v_code := UPPER(TRIM(p_airlinecode));
+    v_name := TRIM(p_airlinename);
+    v_cat := TRIM(p_categoryname);
+    v_classes := UPPER(REPLACE(TRIM(p_classes), ' ', ''));
+
+    IF p_id IS NOT NULL AND EXISTS (SELECT 1 FROM public."KAX_AirlineClassCategory" WHERE "id" = p_id) THEN
+        UPDATE public."KAX_AirlineClassCategory"
+        SET "airlineCode" = v_code,
+            "airlineName" = v_name,
+            "categoryName" = v_cat,
+            "classes" = v_classes,
+            "isActive" = p_isactive,
+            "updatedAt" = NOW()
+        WHERE "id" = p_id;
+        v_saved_id := p_id;
+    ELSE
+        IF EXISTS (
+            SELECT 1 FROM public."KAX_AirlineClassCategory"
+            WHERE UPPER("airlineCode") = v_code AND UPPER("categoryName") = UPPER(v_cat)
+        ) THEN
+            UPDATE public."KAX_AirlineClassCategory"
+            SET "airlineName" = v_name,
+                "classes" = v_classes,
+                "isActive" = p_isactive,
+                "updatedAt" = NOW()
+            WHERE UPPER("airlineCode") = v_code AND UPPER("categoryName") = UPPER(v_cat);
+
+            SELECT "id" INTO v_saved_id
+            FROM public."KAX_AirlineClassCategory"
+            WHERE UPPER("airlineCode") = v_code AND UPPER("categoryName") = UPPER(v_cat);
+        ELSE
+            INSERT INTO public."KAX_AirlineClassCategory" (
+                "airlineCode", "airlineName", "categoryName", "classes", "isActive", "createdAt", "updatedAt"
+            )
+            VALUES (
+                v_code, v_name, v_cat, v_classes, p_isactive, NOW(), NOW()
+            )
+            RETURNING "id" INTO v_saved_id;
+        END IF;
+    END IF;
+
+    RETURN v_saved_id;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 18. PROCEDIMIENTO: spkax_airlineclasscategoryeliminar
+CREATE OR REPLACE PROCEDURE public.spkax_airlineclasscategoryeliminar(
+    p_id INT
+) AS $$
+BEGIN
+    DELETE FROM public."KAX_AirlineClassCategory" WHERE "id" = p_id;
+END;
+$$ LANGUAGE plpgsql;
+
+
 

@@ -95,7 +95,9 @@ export async function GET(req: NextRequest) {
             cd_farebasis: 'farebasis',
             cd_farebasisreal: 'farebasisreal',
             farebasisreal: 'farebasisreal',
-            cd_aerolinea: 'aerolineas'
+            cd_aerolinea: 'aerolineas',
+            cd_categoriaaerolinea: 'categoriasaerolinea',
+            categoriaaerolinea: 'categoriasaerolinea'
         };
 
         const selectFields = [
@@ -113,6 +115,10 @@ export async function GET(req: NextRequest) {
             'revisado',
             'mostrarsoloreembolsos',
             'soloreembolsos',
+            'excluirrutaxxx',
+            'nomostrarrutaxxx',
+            'excluircombinacionaerolinea',
+            'nomostrarcombinacionaerolinea',
             'gds'
         ];
 
@@ -141,6 +147,9 @@ export async function GET(req: NextRequest) {
             else if (lowerName === 'mostrarsolorevisados') label = 'Mostrar revisados';
             else if (lowerName === 'revisado') label = 'Solo Revisados';
             else if (lowerName === 'mostrarsoloreembolsos' || lowerName === 'soloreembolsos') label = 'Solo con Reembolso';
+            else if (lowerName === 'excluirrutaxxx' || lowerName === 'nomostrarrutaxxx') label = 'Excluir Ruta XXX';
+            else if (lowerName === 'excluircombinacionaerolinea' || lowerName === 'nomostrarcombinacionaerolinea') label = 'Excluir Combinación de Aerolínea';
+            else if (lowerName === 'cd_categoriaaerolinea' || lowerName === 'categoriaaerolinea') label = 'Categoría de Aerolínea';
             else if (lowerName === 'nacionalidadreal') label = 'Nacionalidad Real';
             else if (lowerName === 'cd_pnr') label = 'Código PNR';
             else if (lowerName === 'cd_tiquete') label = 'Número de Tiquete';
@@ -162,6 +171,8 @@ export async function GET(req: NextRequest) {
                 placeholder = 'Todos o Ej: 2A/2A';
             } else if (lowerName === 'cd_farebasis') {
                 placeholder = 'Todos o Ej: JA2AA/JA2AA';
+            } else if (lowerName === 'cd_categoriaaerolinea' || lowerName === 'categoriaaerolinea') {
+                placeholder = 'Todas o Ej: Ejecutiva,Básica';
             }
 
             if (typeName.includes('date') || typeName.includes('time') || lowerName.includes('fecha') || lowerName.startsWith('dt_')) {
@@ -202,6 +213,18 @@ export async function GET(req: NextRequest) {
                         { label: 'Solo sin Reembolso (No)', value: 'NO' }
                     ];
                     defaultValue = '';
+                } else if (lowerName === 'excluirrutaxxx' || lowerName === 'nomostrarrutaxxx') {
+                    options = [
+                        { label: 'No (Mostrar todas)', value: 'NO' },
+                        { label: 'Sí (Excluir ruta XXX)', value: 'SI' }
+                    ];
+                    defaultValue = 'NO';
+                } else if (lowerName === 'excluircombinacionaerolinea' || lowerName === 'nomostrarcombinacionaerolinea') {
+                    options = [
+                        { label: 'No (Mostrar todos)', value: 'NO' },
+                        { label: 'Sí (Excluir combinación de aerolínea)', value: 'SI' }
+                    ];
+                    defaultValue = 'NO';
                 } else {
                     options = [
                         { label: 'Seleccionar...', value: '' },
@@ -248,7 +271,8 @@ export async function GET(req: NextRequest) {
         const hasModernDates = formattedParams.some(p => p.name.toLowerCase() === 'fecha_inicio');
         const legacyRedundant = new Set([
             'id_usuario', 'dt_desde', 'dt_hasta', 'bl_fecha', 'bl_tkt', 'bl_pax', 'bl_pnr', 'bl_cliente',
-            'clientes', 'sucursales', 'implantes', 'tiquete'
+            'clientes', 'sucursales', 'implantes', 'tiquete',
+            'nomostrarrutaxxx', 'nomostrarcombinacionaerolinea', 'categoriaaerolinea'
         ]);
         const finalParams = hasModernDates 
             ? formattedParams.filter(p => !legacyRedundant.has(p.name.toLowerCase()))

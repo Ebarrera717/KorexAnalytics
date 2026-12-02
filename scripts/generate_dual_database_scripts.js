@@ -30,7 +30,8 @@ const EXPECTED_TABLES = [
     'KAX_SystemAuditLog',
     'KAX_Dashboard',
     'KAX_License',
-    'KAX_FareBasisRule'
+    'KAX_FareBasisRule',
+    'KAX_AirlineClassCategory'
 ];
 
 const EXPECTED_PROCEDURES = [
@@ -47,7 +48,10 @@ const EXPECTED_PROCEDURES = [
     'spKAX_RoleListar',
     'spKAX_FareBasisRuleListar',
     'spKAX_FareBasisRuleGuardar',
-    'spKAX_FareBasisRuleEliminar'
+    'spKAX_FareBasisRuleEliminar',
+    'spKAX_AirlineClassCategoryListar',
+    'spKAX_AirlineClassCategoryGuardar',
+    'spKAX_AirlineClassCategoryEliminar'
 ];
 
 

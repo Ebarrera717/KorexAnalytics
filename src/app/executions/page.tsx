@@ -738,7 +738,11 @@ export default function ExecutionsPage() {
         setLookupTargetParam(param);
         setLookupSearch('');
         setShowLookupModal(true);
-        setSelectedLookupCodes(new Set());
+        const currentVal = String(filterValues[param.name] || '').trim();
+        const existing = currentVal
+            ? currentVal.split(',').map(s => s.trim()).filter(Boolean)
+            : [];
+        setSelectedLookupCodes(new Set(existing));
         fetchLookupData(param.lookupType || '', '');
     };
 

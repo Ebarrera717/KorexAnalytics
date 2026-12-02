@@ -162,6 +162,126 @@ BEGIN
 END;
 GO
 
+-- 5. Tabla de Configuración de Categorías de Clases por Aerolínea
+IF OBJECT_ID('dbo.KAX_AirlineClassCategory', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.[KAX_AirlineClassCategory] (
+        [id] INT IDENTITY(1,1) NOT NULL,
+        [airlineCode] NVARCHAR(20) NOT NULL,
+        [airlineName] NVARCHAR(150) NOT NULL,
+        [categoryName] NVARCHAR(100) NOT NULL,
+        [classes] NVARCHAR(500) NOT NULL,
+        [isActive] BIT NOT NULL DEFAULT 1,
+        [createdAt] DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
+        [updatedAt] DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT [PK_KAX_AirlineClassCategory] PRIMARY KEY CLUSTERED ([id] ASC),
+        CONSTRAINT [UQ_KAX_AirlineClassCategory_AirlineCat] UNIQUE NONCLUSTERED ([airlineCode] ASC, [categoryName] ASC)
+    );
+END;
+GO
+
+-- 6. Función Auxiliar de Clasificación de Categoría de Clase por Aerolínea
+IF OBJECT_ID('dbo.fnza_Get_TiqueteCategoriaClase', 'FN') IS NOT NULL
+    DROP FUNCTION dbo.fnza_Get_TiqueteCategoriaClase;
+GO
+
+CREATE FUNCTION dbo.fnza_Get_TiqueteCategoriaClase
+(
+    @id_tiquete INT,
+    @clase VARCHAR(100),
+    @entVendedora VARCHAR(200)
+)
+RETURNS VARCHAR(200)
+AS
+BEGIN
+    IF @clase IS NULL OR LTRIM(RTRIM(@clase)) = ''
+        RETURN '';
+
+    DECLARE @prefix3 VARCHAR(10) = CASE
+        WHEN @entVendedora IS NOT NULL AND LEN(LTRIM(RTRIM(@entVendedora))) >= 3
+            THEN UPPER(SUBSTRING(LTRIM(RTRIM(@entVendedora)), 1, 3))
+        ELSE NULL
+    END;
+
+    DECLARE @entUpper VARCHAR(200) = UPPER(LTRIM(RTRIM(ISNULL(@entVendedora, ''))));
+
+    -- Obtener siglas de aerolínea desde itinerarios del tiquete (si existen)
+    DECLARE @aeroItin TABLE (rn INT IDENTITY(1,1), sigla VARCHAR(20));
+    IF @id_tiquete IS NOT NULL
+    BEGIN
+        INSERT INTO @aeroItin (sigla)
+        SELECT UPPER(LTRIM(RTRIM(ti.cd_aero_siglas)))
+        FROM dbo.Tiquetes_Itinerarios ti WITH (NOLOCK)
+        WHERE ti.id_Tiquetes = @id_tiquete
+          AND ti.cd_aero_siglas IS NOT NULL
+          AND LTRIM(RTRIM(ti.cd_aero_siglas)) <> ''
+        ORDER BY ti.orden ASC;
+    END;
+
+    DECLARE @primeraSigla VARCHAR(20) = (SELECT TOP 1 sigla FROM @aeroItin ORDER BY rn ASC);
+
+    -- Recorrer cada clase separada por '/'
+    DECLARE @restante VARCHAR(100) = UPPER(LTRIM(RTRIM(@clase)));
+    DECLARE @pos INT;
+    DECLARE @segClase VARCHAR(20);
+    DECLARE @idx INT = 1;
+    DECLARE @siglaSeg VARCHAR(20);
+    DECLARE @catEncontrada VARCHAR(100);
+    DECLARE @resultado VARCHAR(200) = '';
+
+    WHILE LEN(@restante) > 0
+    BEGIN
+        SET @pos = CHARINDEX('/', @restante);
+        IF @pos > 0
+        BEGIN
+            SET @segClase = LTRIM(RTRIM(SUBSTRING(@restante, 1, @pos - 1)));
+            SET @restante = SUBSTRING(@restante, @pos + 1, LEN(@restante));
+        END
+        ELSE
+        BEGIN
+            SET @segClase = LTRIM(RTRIM(@restante));
+            SET @restante = '';
+        END;
+
+        IF @segClase <> ''
+        BEGIN
+            SET @siglaSeg = NULL;
+            SELECT @siglaSeg = sigla FROM @aeroItin WHERE rn = @idx;
+            IF @siglaSeg IS NULL SET @siglaSeg = @primeraSigla;
+
+            SET @catEncontrada = NULL;
+            SELECT TOP 1 @catEncontrada = c.categoryName
+            FROM dbo.KAX_AirlineClassCategory c WITH (NOLOCK)
+            WHERE c.isActive = 1
+              AND CHARINDEX(',' + @segClase + ',', ',' + UPPER(REPLACE(c.classes, ' ', '')) + ',') > 0
+              AND (
+                  (@siglaSeg IS NOT NULL AND UPPER(LTRIM(RTRIM(c.airlineCode))) = @siglaSeg)
+                  OR (@prefix3 IS NOT NULL AND UPPER(LTRIM(RTRIM(c.airlineCode))) = @prefix3)
+                  OR (@entUpper <> '' AND c.airlineName <> '' AND @entUpper LIKE '%' + UPPER(LTRIM(RTRIM(c.airlineName))) + '%')
+              )
+            ORDER BY
+                CASE
+                    WHEN @siglaSeg IS NOT NULL AND UPPER(LTRIM(RTRIM(c.airlineCode))) = @siglaSeg THEN 1
+                    WHEN @prefix3 IS NOT NULL AND UPPER(LTRIM(RTRIM(c.airlineCode))) = @prefix3 THEN 2
+                    ELSE 3
+                END;
+
+            IF @catEncontrada IS NOT NULL AND @catEncontrada <> ''
+            BEGIN
+                IF CHARINDEX('|' + UPPER(@catEncontrada) + '|', '|' + UPPER(REPLACE(@resultado, ' / ', '|')) + '|') = 0
+                BEGIN
+                    SET @resultado = CASE WHEN @resultado = '' THEN @catEncontrada ELSE @resultado + ' / ' + @catEncontrada END;
+                END;
+            END;
+        END;
+
+        SET @idx = @idx + 1;
+    END;
+
+    RETURN @resultado;
+END;
+GO
+
 CREATE PROCEDURE [dbo].[Zeus®spze_VentasDetalladasPorConceptos_FiltroRutas]
 		@Nacionalidad 				VARCHAR(25)		= NULL	
 		,@Remision 					VARCHAR(25)		= NULL	
@@ -216,6 +336,10 @@ CREATE PROCEDURE [dbo].[Zeus®spze_VentasDetalladasPorConceptos_FiltroRutas]
 		,@SoloReembolsos			VARCHAR(2)		= NULL -- Alias alternativo para @MostrarSoloReembolsos
 		,@ExcluirRutaXXX			VARCHAR(2)		= NULL -- Filtro Excluir Ruta XXX: 'SI' (excluye registros donde la ruta/servicio es XXX), 'NO' (mostrar todo)
 		,@NoMostrarRutaXXX			VARCHAR(2)		= NULL -- Alias alternativo para @ExcluirRutaXXX
+		,@ExcluirCombinacionAerolinea	VARCHAR(2)	= NULL -- Filtro Excluir Combinación de Aerolínea: 'SI' (excluye tiquetes con CombinacionAerolinea = 'Combinada'), 'NO' (mostrar todos)
+		,@NoMostrarCombinacionAerolinea	VARCHAR(2)	= NULL -- Alias alternativo para @ExcluirCombinacionAerolinea
+		,@cd_CategoriaAerolinea		VARCHAR(8000)	= NULL -- Filtro Categorías de Aerolínea (ej: 'Ejecutiva,Básica')
+		,@CategoriaAerolinea		VARCHAR(8000)	= NULL -- Alias alternativo para @cd_CategoriaAerolinea
 
 AS 
 BEGIN
@@ -984,6 +1108,46 @@ BEGIN
 		SET @FiltroRutaXXX_OuterSQL = '(Facturacion.Servicio IS NULL OR UPPER(LTRIM(RTRIM(Facturacion.Servicio))) <> ''XXX'') AND (Facturacion.Ruta IS NULL OR UPPER(LTRIM(RTRIM(Facturacion.Ruta))) <> ''XXX'')'
 	END
 
+	-- Filtro Excluir Tiquetes en Combinación de Aerolínea
+	IF @ExcluirCombinacionAerolinea IS NULL AND @NoMostrarCombinacionAerolinea IS NOT NULL
+		SET @ExcluirCombinacionAerolinea = @NoMostrarCombinacionAerolinea;
+
+	SET @ExcluirCombinacionAerolinea = UPPER(LTRIM(RTRIM(NULLIF(@ExcluirCombinacionAerolinea, ''))));
+	IF @ExcluirCombinacionAerolinea IN ('1', 'TRUE', 'S') SET @ExcluirCombinacionAerolinea = 'SI';
+	IF @ExcluirCombinacionAerolinea IN ('0', 'FALSE', 'N') SET @ExcluirCombinacionAerolinea = 'NO';
+
+	DECLARE @FiltroCombinacionAerolinea_OuterSQL VARCHAR(MAX) = ''
+	IF @ExcluirCombinacionAerolinea = 'SI'
+	BEGIN
+		SET @FiltroCombinacionAerolinea_OuterSQL = '(Facturacion.CombinacionAerolinea IS NULL OR UPPER(LTRIM(RTRIM(Facturacion.CombinacionAerolinea))) <> ''COMBINADA'')'
+	END
+
+	-- Filtro Categoría de Clase por Aerolínea (Multi-selección separada por coma, ej: 'Ejecutiva,Básica')
+	IF @cd_CategoriaAerolinea IS NULL AND @CategoriaAerolinea IS NOT NULL
+		SET @cd_CategoriaAerolinea = @CategoriaAerolinea;
+
+	SET @cd_CategoriaAerolinea = LTRIM(RTRIM(NULLIF(@cd_CategoriaAerolinea, '')));
+	IF UPPER(@cd_CategoriaAerolinea) IN ('TODOS', 'TODAS', 'ALL', '0') SET @cd_CategoriaAerolinea = NULL;
+
+	DECLARE @FiltroCategoriaAerolinea_OuterSQL VARCHAR(MAX) = ''
+	IF @cd_CategoriaAerolinea IS NOT NULL
+	BEGIN
+		CREATE TABLE #TempCategoriaAerolinea (cat_nombre VARCHAR(100) PRIMARY KEY);
+		INSERT INTO #TempCategoriaAerolinea (cat_nombre)
+		SELECT DISTINCT UPPER(LTRIM(RTRIM(codigo)))
+		FROM dbo.fnSplit(@cd_CategoriaAerolinea, ',', 0, 1)
+		WHERE LTRIM(RTRIM(codigo)) <> '';
+
+		SET @FiltroCategoriaAerolinea_OuterSQL = '(
+			Facturacion.CategoriaAerolinea IS NOT NULL
+			AND LTRIM(RTRIM(Facturacion.CategoriaAerolinea)) <> ''''
+			AND EXISTS (
+				SELECT 1 FROM #TempCategoriaAerolinea catF
+				WHERE CHARINDEX(''|'' + catF.cat_nombre + ''|'', ''|'' + UPPER(REPLACE(LTRIM(RTRIM(Facturacion.CategoriaAerolinea)), '' / '', ''|'')) + ''|'') > 0
+			)
+		)'
+	END
+
 	DECLARE @FiltroFinalOuterSQL VARCHAR(MAX) = ''
 	IF @FiltroNacionalidadRealOuterSQL <> ''
 	BEGIN
@@ -994,6 +1158,10 @@ BEGIN
 			SET @FiltroFinalOuterSQL = @FiltroFinalOuterSQL + ' AND ' + @FiltroReembolsoOuterSQL;
 		IF @FiltroRutaXXX_OuterSQL <> ''
 			SET @FiltroFinalOuterSQL = @FiltroFinalOuterSQL + ' AND ' + @FiltroRutaXXX_OuterSQL;
+		IF @FiltroCombinacionAerolinea_OuterSQL <> ''
+			SET @FiltroFinalOuterSQL = @FiltroFinalOuterSQL + ' AND ' + @FiltroCombinacionAerolinea_OuterSQL;
+		IF @FiltroCategoriaAerolinea_OuterSQL <> ''
+			SET @FiltroFinalOuterSQL = @FiltroFinalOuterSQL + ' AND ' + @FiltroCategoriaAerolinea_OuterSQL;
 	END
 	ELSE
 	BEGIN
@@ -1004,6 +1172,10 @@ BEGIN
 			SET @OuterConds = @OuterConds + CASE WHEN @OuterConds <> '' THEN ' AND ' ELSE '' END + @FiltroReembolsoOuterSQL;
 		IF @FiltroRutaXXX_OuterSQL <> ''
 			SET @OuterConds = @OuterConds + CASE WHEN @OuterConds <> '' THEN ' AND ' ELSE '' END + @FiltroRutaXXX_OuterSQL;
+		IF @FiltroCombinacionAerolinea_OuterSQL <> ''
+			SET @OuterConds = @OuterConds + CASE WHEN @OuterConds <> '' THEN ' AND ' ELSE '' END + @FiltroCombinacionAerolinea_OuterSQL;
+		IF @FiltroCategoriaAerolinea_OuterSQL <> ''
+			SET @OuterConds = @OuterConds + CASE WHEN @OuterConds <> '' THEN ' AND ' ELSE '' END + @FiltroCategoriaAerolinea_OuterSQL;
 
 		IF @OuterConds <> ''
 			SET @FiltroFinalOuterSQL = ' WHERE ' + @OuterConds;
@@ -1207,6 +1379,7 @@ BEGIN
 			 ,FAREBASIS = fb_calc.FB_Val
 			 ,FarebasisReal = CASE WHEN tkt.id IS NOT NULL AND fb_calc.FB_Val IS NOT NULL AND fb_calc.FB_Val <> '''' THEN dbo.fnza_Get_TiqueteFarebasisReal(tkt.id, fb_calc.FB_Val, F.cd_EntVend) ELSE NULL END
 			 ,NumeroReembolso = CASE WHEN tkt.id IS NOT NULL THEN rb_tkt.NumeroReembolso ELSE NULL END
+			 ,CategoriaAerolinea = CASE WHEN id_ConceptoFacturacion IN (1,2) AND F.Clase IS NOT NULL AND LTRIM(RTRIM(F.Clase)) <> '''' THEN dbo.fnza_Get_TiqueteCategoriaClase(tkt.id, F.Clase, ISNULL(F.cd_EntVend, '''') + '' - '' + ISNULL(F.ds_EntVend, '''')) ELSE '''' END
 			 FROM dbo.fnza_FacturacionMejorada('
 			+convert(varchar,@in_nacionalidad)+','
 			+convert(varchar,@Descuento)+','
@@ -1461,6 +1634,7 @@ BEGIN
 			 ,FAREBASIS = fb_calc.FB_Val
 			 ,FarebasisReal = CASE WHEN tkt.id IS NOT NULL AND fb_calc.FB_Val IS NOT NULL AND fb_calc.FB_Val <> '''' THEN dbo.fnza_Get_TiqueteFarebasisReal(tkt.id, fb_calc.FB_Val, F.cd_EntVend) ELSE NULL END
 			 ,NumeroReembolso = CASE WHEN tkt.id IS NOT NULL THEN rb_tkt.NumeroReembolso ELSE NULL END
+			 ,CategoriaAerolinea = CASE WHEN id_ConceptoFacturacion IN (1,2) AND F.Clase IS NOT NULL AND LTRIM(RTRIM(F.Clase)) <> '''' THEN dbo.fnza_Get_TiqueteCategoriaClase(tkt.id, F.Clase, ISNULL(F.cd_EntVend, '''') + '' - '' + ISNULL(F.ds_EntVend, '''')) ELSE '''' END
 		FROM dbo.fnza_RemisionMejorada('
 			+convert(varchar,@in_nacionalidad)+','
 			+convert(varchar,@Descuento)+','
@@ -1650,6 +1824,7 @@ BEGIN
 			  ,FAREBASIS = ''1''
 			  ,FarebasisReal = ''1''
 			  ,NumeroReembolso = ''''
+			  ,CategoriaAerolinea = ''''
 			FROM dbo.Cotizacion CT 
 				 INNER JOIN dbo.CotizacionServicios CS WITH(NOLOCK) ON CS.id_Cotizacion= CT.id
 				 INNER JOIN dbo.Etapas E On e.id=ct.id_etapa
@@ -1892,6 +2067,7 @@ BEGIN
 			  ,FAREBASIS = fb_calc.FB_Val
 			  ,FarebasisReal = CASE WHEN tkt.id IS NOT NULL AND fb_calc.FB_Val IS NOT NULL AND fb_calc.FB_Val <> '''' THEN dbo.fnza_Get_TiqueteFarebasisReal(tkt.id, fb_calc.FB_Val, F.cd_EntVend) ELSE NULL END
 			  ,NumeroReembolso = CASE WHEN tkt.id IS NOT NULL THEN rb_tkt.NumeroReembolso ELSE NULL END
+			  ,CategoriaAerolinea = CASE WHEN id_ConceptoFacturacion IN (1,2) AND F.Clase IS NOT NULL AND LTRIM(RTRIM(F.Clase)) <> '''' THEN dbo.fnza_Get_TiqueteCategoriaClase(tkt.id, F.Clase, ISNULL(F.cd_EntVend, '''') + '' - '' + ISNULL(F.ds_EntVend, '''')) ELSE '''' END
 		FROM dbo.fnza_NotaCreditoParcial('
 			+convert(varchar,@in_nacionalidad)+','
 			+convert(varchar,@Descuento)+','
@@ -2121,6 +2297,7 @@ BEGIN
 		,FAREBASIS
 		,FarebasisReal
 		,NumeroReembolso
+		,CategoriaAerolinea
 	FROM (
 		' + @QueryFacturas + '
 		' + @QueryRemisiones + '
@@ -2147,5 +2324,6 @@ BEGIN
 	IF OBJECT_ID('tempdb..#TempCiudadesExterior') IS NOT NULL DROP TABLE #TempCiudadesExterior;
 	IF OBJECT_ID('tempdb..#TempCiudadesColombia') IS NOT NULL DROP TABLE #TempCiudadesColombia;
 	IF OBJECT_ID('tempdb..#TempReembolsos') IS NOT NULL DROP TABLE #TempReembolsos;
+	IF OBJECT_ID('tempdb..#TempCategoriaAerolinea') IS NOT NULL DROP TABLE #TempCategoriaAerolinea;
 	
 END

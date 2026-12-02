@@ -103,6 +103,30 @@ export default function UserParametersPage() {
                 </Link>
             </div>
 
+            {/* Acceso a Maestro de Categorías de Clases por Aerolínea */}
+            <div className="bg-gradient-to-r from-slate-800/90 to-slate-800/70 border border-slate-700/80 hover:border-teal-500/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all group shadow-sm">
+                <div className="flex items-center gap-3">
+                    <div className="p-2.5 bg-teal-500/10 border border-teal-500/20 rounded-xl text-teal-400 group-hover:scale-105 transition-transform shrink-0">
+                        <Plane className="w-5 h-5" />
+                    </div>
+                    <div>
+                        <h3 className="font-extrabold text-sm text-white group-hover:text-teal-400 transition-colors">
+                            Maestro de Categorías de Clases por Aerolínea
+                        </h3>
+                        <p className="text-xs text-slate-300 mt-0.5">
+                            Define qué clases pertenecen a cada categoría por aerolínea (ej. Avianca <strong className="text-teal-400">J = Ejecutiva</strong>, LATAM <strong className="text-teal-400">J = Básica</strong>) para filtrar reportes.
+                        </p>
+                    </div>
+                </div>
+                <Link
+                    href="/parameters/airline-categories"
+                    className="flex items-center gap-1.5 px-4 py-2 bg-slate-700 hover:bg-teal-500 text-slate-100 hover:text-slate-950 rounded-xl font-bold text-xs transition-all shrink-0 self-start sm:self-auto"
+                >
+                    <span>Configurar Categorías</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+            </div>
+
             <form onSubmit={handleSave} className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-6 shadow-sm space-y-5 text-xs">
                 <div className="space-y-4">
                     <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">

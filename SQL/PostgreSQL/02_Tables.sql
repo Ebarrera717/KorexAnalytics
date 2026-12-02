@@ -177,3 +177,20 @@ CREATE TABLE IF NOT EXISTS public."KAX_FareBasisRule" (
 CREATE INDEX IF NOT EXISTS "IX_KAX_FareBasisRule_AirlineCode" ON public."KAX_FareBasisRule"("airlineCode");
 CREATE INDEX IF NOT EXISTS "IX_KAX_FareBasisRule_IsActive" ON public."KAX_FareBasisRule"("isActive");
 
+-- 12. TABLA: KAX_AirlineClassCategory (Maestro de Categorías de Clases por Aerolínea)
+CREATE TABLE IF NOT EXISTS public."KAX_AirlineClassCategory" (
+    "id" SERIAL PRIMARY KEY,
+    "airlineCode" VARCHAR(20) NOT NULL,
+    "airlineName" VARCHAR(150) NOT NULL,
+    "categoryName" VARCHAR(100) NOT NULL,
+    "classes" VARCHAR(500) NOT NULL,
+    "isActive" BOOLEAN NOT NULL DEFAULT TRUE,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT "UQ_KAX_AirlineClassCategory_AirlineCat" UNIQUE ("airlineCode", "categoryName")
+);
+CREATE INDEX IF NOT EXISTS "IX_KAX_AirlineClassCategory_AirlineCode" ON public."KAX_AirlineClassCategory"("airlineCode");
+CREATE INDEX IF NOT EXISTS "IX_KAX_AirlineClassCategory_CategoryName" ON public."KAX_AirlineClassCategory"("categoryName");
+CREATE INDEX IF NOT EXISTS "IX_KAX_AirlineClassCategory_IsActive" ON public."KAX_AirlineClassCategory"("isActive");
+
+

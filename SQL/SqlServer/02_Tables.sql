@@ -215,3 +215,23 @@ BEGIN
     CREATE NONCLUSTERED INDEX IX_KAX_FareBasisRule_IsActive ON dbo.[KAX_FareBasisRule]([isActive]);
 END;
 
+-- 12. TABLA: KAX_AirlineClassCategory (Maestro de Categorías de Clases por Aerolínea)
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'KAX_AirlineClassCategory' AND schema_id = SCHEMA_ID('dbo'))
+BEGIN
+    CREATE TABLE dbo.[KAX_AirlineClassCategory] (
+        [id] INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_KAX_AirlineClassCategory PRIMARY KEY CLUSTERED,
+        [airlineCode] NVARCHAR(20) NOT NULL,
+        [airlineName] NVARCHAR(150) NOT NULL,
+        [categoryName] NVARCHAR(100) NOT NULL,
+        [classes] NVARCHAR(500) NOT NULL,
+        [isActive] BIT NOT NULL CONSTRAINT DF_KAX_AirlineClassCategory_IsActive DEFAULT 1,
+        [createdAt] DATETIME2 NOT NULL CONSTRAINT DF_KAX_AirlineClassCategory_CreatedAt DEFAULT SYSUTCDATETIME(),
+        [updatedAt] DATETIME2 NOT NULL CONSTRAINT DF_KAX_AirlineClassCategory_UpdatedAt DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT UQ_KAX_AirlineClassCategory_AirlineCat UNIQUE ([airlineCode], [categoryName])
+    );
+    CREATE NONCLUSTERED INDEX IX_KAX_AirlineClassCategory_AirlineCode ON dbo.[KAX_AirlineClassCategory]([airlineCode]);
+    CREATE NONCLUSTERED INDEX IX_KAX_AirlineClassCategory_CategoryName ON dbo.[KAX_AirlineClassCategory]([categoryName]);
+    CREATE NONCLUSTERED INDEX IX_KAX_AirlineClassCategory_IsActive ON dbo.[KAX_AirlineClassCategory]([isActive]);
+END;
+
+
